@@ -416,7 +416,9 @@
   var view = 'agenda';
   var filter = null;
   var warnsOpen = null, warnsAll = false;
-  var agendaDays = 21;
+  var agendaDays = 21;        // days always covered from the selected day
+  var agendaTarget = 30;      // keep walking past that until this many events are shown
+  var AGENDA_CAP = 400;       // never scan further ahead than this
   var monthAnchor = (function(){ var d = new Date(); return {y:d.getFullYear(), m:d.getMonth()}; })();
   var prefs = loadJSON(PREF_KEY) || {};
 
@@ -506,7 +508,7 @@
       visible(map[key] || []).forEach(function(e){ var c = person(e.personId).color; if(!seen[c]){ seen[c] = 1; colors.push(c); } });
       colors.slice(0,3).forEach(function(c){ dots += '<i style="background:' + c + '"></i>'; });
       btn.innerHTML = '<span class="wk-dow">' + DOW1[dt.getDay()] + '</span><span class="wk-num">' + dt.getDate() + '</span><span class="wk-dots">' + dots + '</span>';
-      (function(k){ btn.addEventListener('click', function(){ selected = k; agendaDays = 21; syncMonth(); render(); }); })(key);
+      (function(k){ btn.addEventListener('click', function(){ selected = k; agendaDays = 21; agendaTarget = 30; syncMonth(); render(); }); })(key);
       bar.appendChild(btn);
     }
     var next = document.createElement('button');
@@ -617,24 +619,42 @@
   }
 
   /* ── agenda ──────────────────────────────────────────── */
+  /* The agenda walks forward day by day, skipping empty ones. It always covers the
+     next few weeks, then keeps going until it has shown a decent number of events,
+     so a season months out is reached by scrolling rather than by guesswork. */
   function renderAgenda(){
-    var host = $('agenda'), map = byDate(), html = '', shown = 0;
-    for(var i=0;i<agendaDays;i++){
+    var host = $('agenda'), map = byDate(), html = '', shown = 0, reach = 0;
+    var thisYear = dateOf(todayIso()).getFullYear();
+    for(var i=0;i<AGENDA_CAP;i++){
+      if(i >= agendaDays && shown >= agendaTarget) break;
+      reach = i;
       var key = addDays(selected, i), evs = visible(map[key] || []);
       if(i > 0 && evs.length === 0) continue;
       var d = dateOf(key);
       var head = i === 0 ? (key === todayIso() ? 'TODAY' : DOWS[d.getDay()].toUpperCase()) : key === addDays(todayIso(),1) ? 'TOMORROW' : DOWS[d.getDay()].toUpperCase();
-      var sub = MONTHS[d.getMonth()].slice(0,3) + ' ' + d.getDate();
+      var sub = MONTHS[d.getMonth()].slice(0,3) + ' ' + d.getDate() + (d.getFullYear() === thisYear ? '' : ', ' + d.getFullYear());
       html += '<div class="group"><div class="group-head"><span class="lbl">' + head + '</span><span class="sub">' + sub + '</span></div><div class="cards">';
       if(evs.length === 0) html += '<div class="day-empty">' + (filter ? esc(person(filter).name) + ' has nothing on this day.' : 'Nothing scheduled. A rare one.') + '</div>';
       else { evs.forEach(function(e){ html += cardHtml(e); }); shown += evs.length; }
       html += '</div></div>';
     }
-    if(shown === 0 && agendaDays >= 21) html += '<div class="group"><div class="day-empty">Nothing in the next few weeks' + (filter ? ' for ' + esc(person(filter).name) : '') + '. Try the month view or add something.</div></div>';
-    html += '<button class="more-btn" id="moreBtn">SHOW MORE DAYS</button>';
+    /* Anything still ahead of where the walk stopped? Name it instead of dead-ending. */
+    var edge = addDays(selected, reach), ahead = null;
+    state.events.forEach(function(e){
+      if(e.date > edge && visible([e]).length && (ahead === null || e.date < ahead)) ahead = e.date;
+    });
+    if(shown === 0) html += '<div class="group"><div class="day-empty">Nothing in the next few weeks' + (filter ? ' for ' + esc(person(filter).name) : '') + '.</div></div>';
+    if(ahead){
+      var ad = dateOf(ahead);
+      html += '<button class="more-btn" id="moreBtn">SHOW MORE \u00b7 NEXT IS ' + MONTHS[ad.getMonth()].slice(0,3).toUpperCase() + ' ' + ad.getDate() + (ad.getFullYear() === thisYear ? '' : ' ' + ad.getFullYear()) + '</button>';
+    }
     host.innerHTML = html;
     wireCards(host);
-    $('moreBtn').addEventListener('click', function(){ agendaDays += 30; renderAgenda(); });
+    if(ahead) $('moreBtn').addEventListener('click', function(){
+      /* Jump the window to where the next thing actually is, so one tap is enough. */
+      var gap = Math.round((dateOf(ahead) - dateOf(selected)) / 86400000);
+      agendaDays = Math.max(agendaDays, gap + 1); agendaTarget += 30; renderAgenda();
+    });
   }
 
   /* ── month ───────────────────────────────────────────── */
@@ -788,7 +808,7 @@
     if(view === 'month') syncMonth();
     render();
   });
-  $('btnToday').addEventListener('click', function(){ selected = todayIso(); agendaDays = 21; syncMonth(); render(); window.scrollTo({top:0, behavior:'smooth'}); });
+  $('btnToday').addEventListener('click', function(){ selected = todayIso(); agendaDays = 21; agendaTarget = 30; syncMonth(); render(); window.scrollTo({top:0, behavior:'smooth'}); });
   $('warnHead').addEventListener('click', function(){ warnsOpen = !warnsOpen; $('warns').classList.toggle('collapsed', !warnsOpen); });
 
   /* ── photo (stored with the calendar so everyone sees it) ── */
