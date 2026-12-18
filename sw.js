@@ -1,7 +1,7 @@
 /* Keeps the app shell available offline, lets it install to the Home Screen,
  * and receives push reminders when the app is closed.
  * Calendar data never goes through here; it streams straight from the database. */
-var CACHE = 'wilkerson-cal-v3';
+var CACHE = 'wilkerson-cal-v4';
 var SHELL = ['./', 'index.html', 'app.js', 'config.js', 'manifest.webmanifest', 'hero.webp', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', function(e){
